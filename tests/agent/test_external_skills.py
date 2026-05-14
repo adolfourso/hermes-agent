@@ -97,7 +97,13 @@ class TestGetAllSkillsDirs:
         (hermes_home / "config.yaml").write_text(
             f"skills:\n  external_dirs:\n    - {external_skills_dir}\n"
         )
-        with patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}):
+        # Patch _AGENTS_SKILLS_DIR so the real ~/.agents/skills/ doesn't
+        # leak into test results (agentskills.io standard directory).
+        _no_agents_dir = hermes_home / ".agents-noexist"
+        with (
+            patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}),
+            patch("agent.skill_utils._AGENTS_SKILLS_DIR", _no_agents_dir),
+        ):
             from agent.skill_utils import get_all_skills_dirs
             result = get_all_skills_dirs()
         assert result[0] == hermes_home / "skills"

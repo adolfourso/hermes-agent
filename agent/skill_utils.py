@@ -270,14 +270,82 @@ def get_external_skills_dirs() -> List[Path]:
     return result
 
 
-def get_all_skills_dirs() -> List[Path]:
-    """Return all skill directories: local ``~/.hermes/skills/`` first, then external.
+# ── agentskills.io standard directory ─────────────────────────────────────
 
-    The local dir is always first (and always included even if it doesn't exist
-    yet — callers handle that).  External dirs follow in config order.
+_AGENTS_SKILLS_DIR = Path.home() / ".agents" / "skills"
+
+
+def get_agentskills_standard_dirs() -> List[Path]:
+    """Return the agentskills.io cross-client directory if it exists.
+
+    Per the agentskills.io specification, ``~/.agents/skills/`` is the
+    interoperability directory shared across AI coding clients (Claude, Goose,
+    OpenCode, etc.).  It is scanned automatically when present — no config
+    entry is required.
+
+    Returns a list (empty or single-element) so it composes cleanly with
+    :func:`get_all_skills_dirs`.
     """
-    dirs = [get_skills_dir()]
-    dirs.extend(get_external_skills_dirs())
+    if _AGENTS_SKILLS_DIR.is_dir():
+        return [_AGENTS_SKILLS_DIR]
+    return []
+
+
+def get_project_skills_dirs(workdir: Optional[Path] = None) -> List[Path]:
+    """Return project-level skill directories under *workdir*.
+
+    Scans for ``<workdir>/.agents/skills/`` and ``<workdir>/.hermes/skills/``.
+    Requires ``skills.scan_project_skills: true`` in config.yaml — default is
+    *false* because untrusted repos could otherwise inject instructions.
+
+    Project-level dirs have the lowest precedence (checked last) to prevent
+    repo-supplied skills from overriding user-installed ones.
+    """
+    # Read config to check opt-in flag
+    config_path = get_config_path()
+    if config_path.exists():
+        try:
+            parsed = yaml_load(config_path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                skills_cfg = parsed.get("skills", {})
+                if not isinstance(skills_cfg, dict):
+                    skills_cfg = {}
+                if not skills_cfg.get("scan_project_skills", False):
+                    return []
+        except Exception:
+            return []
+    else:
+        return []
+
+    if workdir is None:
+        workdir = Path.cwd()
+    result: List[Path] = []
+    for suffix in (".agents/skills", ".hermes/skills"):
+        d = workdir / suffix
+        if d.is_dir():
+            result.append(d)
+    return result
+
+
+def get_all_skills_dirs() -> List[Path]:
+    """Return all skill directories in agentskills.io precedence order.
+
+    Precedence (highest → lowest):
+
+    1. **Local** ``~/.hermes/skills/`` — always first, wins on name collisions
+    2. **Standard** ``~/.agents/skills/`` — agentskills.io cross-client dir
+    3. **External** ``skills.external_dirs`` from config.yaml — user-configured
+    4. **Project** ``<workdir>/.agents/skills/`` + ``<workdir>/.hermes/skills/``
+       — only with ``scan_project_skills: true``
+
+    The local dir is always included even if it doesn't exist yet — callers
+    handle that.  All other entries are only included when the directory
+    actually exists on disk.
+    """
+    dirs = [get_skills_dir()]  # 1. local
+    dirs.extend(get_agentskills_standard_dirs())  # 2. standard
+    dirs.extend(get_external_skills_dirs())  # 3. external
+    dirs.extend(get_project_skills_dirs())  # 4. project
     return dirs
 
 

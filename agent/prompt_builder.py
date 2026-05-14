@@ -1129,6 +1129,11 @@ def build_skills_system_prompt(
                 skill_name = entry["skill_name"]
                 frontmatter_name = entry["frontmatter_name"]
                 if frontmatter_name in seen_skill_names:
+                    logger.debug(
+                        "Skill '%s' from %s shadowed by higher-precedence skill with same name",
+                        frontmatter_name,
+                        skill_file,
+                    )
                     continue
                 if frontmatter_name in disabled or skill_name in disabled:
                     continue
