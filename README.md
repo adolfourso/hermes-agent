@@ -188,6 +188,51 @@ scripts/run_tests.sh
 
 ---
 
+---
+
+## Fork Customizations
+
+> **This is a personal fork** by [adolfourso](https://github.com/adolfourso).
+> Everything above this section is upstream Hermes Agent — unchanged.
+> Below documents only the additions and experiments specific to this fork.
+
+### Branch: `feat/agentskills-io-standard`
+
+Experimental implementation of the [agentskills.io](https://agentskills.io) standard directory
+convention. Upstream already declares compatibility with agentskills.io in their README,
+but does not yet auto-scan `~/.agents/skills/`. These changes add that convenience layer.
+
+**What this branch adds (not in upstream):**
+
+| Change | File | Description |
+|--------|------|-------------|
+| `get_agentskills_standard_dirs()` | `agent/skill_utils.py` | Auto-discovers `~/.agents/skills/` when present — no config entry needed |
+| `get_project_skills_dirs()` | `agent/skill_utils.py` | Opt-in project-level skills via `scan_project_skills: true` in config |
+| Updated `get_all_skills_dirs()` | `agent/skill_utils.py` | Precedence: local → standard → external → project |
+| Shadow logging | `agent/prompt_builder.py` | `logger.debug()` when a skill is shadowed by a higher-precedence one |
+| Skills tool integration | `tools/skills_tool.py` | 3 call sites now include `get_agentskills_standard_dirs()` |
+| Test coverage | `tests/agent/test_external_skills.py` | 4 new tests + patch for `_AGENTS_SKILLS_DIR` isolation |
+
+**Why this stays in the fork (not a PR upstream):**
+
+- Users can already add `~/.agents/skills/` via `skills.external_dirs` in config.yaml —
+  this branch adds convenience (auto-detection), not new functionality.
+- The hardcoded path `_AGENTS_SKILLS_DIR = Path.home() / ".agents" / "skills"` is
+  opinionated. Upstream may implement it differently (config-driven, feature flag, etc.).
+- `get_project_skills_dirs()` is experimental — the opt-in flag prevents untrusted repos
+  from injecting instructions, but the feature needs more real-world testing.
+- The shadow logging is useful but minimal (5 lines) — better as part of a larger PR
+  if upstream ever implements standard directory support natively.
+
+**Precedence order:**
+
+```
+1. ~/.hermes/skills/          ← local (always wins on name collision)
+2. ~/.agents/skills/          ← agentskills.io cross-client standard
+3. skills.external_dirs       ← user-configured in config.yaml
+4. <workdir>/.agents/skills/  ← project-level (opt-in only)
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
