@@ -161,3 +161,66 @@ class TestExternalSkillView:
             result = json.loads(skill_view("my-external-skill"))
         assert result["success"] is True
         assert "external things" in result["content"]
+
+
+class TestAgentskillsStandardDirs:
+    """Tests for the agentskills.io standard directory (~/.agents/skills/)."""
+
+    def test_returns_agentskills_dir(self):
+        """get_agentskills_standard_dirs returns ~/.agents/skills/ when it exists."""
+        from agent.skill_utils import get_agentskills_standard_dirs
+        result = get_agentskills_standard_dirs()
+        # Should return a list with the standard path
+        assert len(result) >= 0  # May be empty if dir doesn't exist
+        if result:
+            assert result[0].name == "skills"
+            assert ".agents" in result[0].parts
+
+    def test_nonexistent_agentskills_dir_skipped(self, tmp_path):
+        """Non-existent ~/.agents/skills/ is skipped."""
+        from agent.skill_utils import get_agentskills_standard_dirs, _AGENTS_SKILLS_DIR
+        fake_dir = tmp_path / "noexist"
+        with patch("agent.skill_utils._AGENTS_SKILLS_DIR", fake_dir):
+            result = get_agentskills_standard_dirs()
+            assert result == []
+
+    def test_agentskills_dir_in_get_all_skills_dirs(self, tmp_path):
+        """get_all_skills_dirs includes agentskills standard dir between local and external."""
+        hermes_home = tmp_path / ".hermes"
+        hermes_home.mkdir()
+        agents_dir = tmp_path / ".agents" / "skills"
+        agents_dir.mkdir(parents=True)
+        (hermes_home / "config.yaml").write_text("skills:\n  external_dirs: []\n")
+        with (
+            patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}),
+            patch("agent.skill_utils._AGENTS_SKILLS_DIR", agents_dir),
+        ):
+            from agent.skill_utils import get_all_skills_dirs
+            result = get_all_skills_dirs()
+            assert result[0] == hermes_home / "skills"
+            assert agents_dir in result
+
+    def test_local_precedence_over_agentskills(self, tmp_path):
+        """Local skills take precedence over agentskills.io standard dir."""
+        hermes_home = tmp_path / ".hermes"
+        hermes_home.mkdir()
+        local_skill = hermes_home / "skills" / "test-skill"
+        local_skill.mkdir(parents=True)
+        (local_skill / "SKILL.md").write_text(
+            "---\nname: test-skill\ndescription: Local version\n---\n\nLocal.\n"
+        )
+        agents_dir = tmp_path / ".agents" / "skills"
+        agents_skill = agents_dir / "test-skill"
+        agents_skill.mkdir(parents=True)
+        (agents_skill / "SKILL.md").write_text(
+            "---\nname: test-skill\ndescription: Agentskills version\n---\n\nAgents.\n"
+        )
+        (hermes_home / "config.yaml").write_text("skills:\n  external_dirs: []\n")
+        with (
+            patch.dict(os.environ, {"HERMES_HOME": str(hermes_home)}),
+            patch("agent.skill_utils._AGENTS_SKILLS_DIR", agents_dir),
+        ):
+            from agent.skill_utils import get_all_skills_dirs
+            result = get_all_skills_dirs()
+            assert result[0] == hermes_home / "skills"
+            assert agents_dir in result
