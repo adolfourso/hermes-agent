@@ -569,6 +569,8 @@ def _build_child_system_prompt(
     role: str = "leaf",
     max_spawn_depth: int = 2,
     child_depth: int = 1,
+    skill_rules: Optional[List[Dict[str, Any]]] = None,
+    tdd_mode: bool = False,
 ) -> str:
     """Build a focused system prompt for a child agent.
 
@@ -577,6 +579,9 @@ def _build_child_system_prompt(
     inspiration/openclaw/src/agents/subagent-system-prompt.ts:63-95).
     The depth note is literal truth (grounded in the passed config) so
     the LLM doesn't confabulate nesting capabilities that don't exist.
+
+    skill_rules: compact skill rules to inject (from resolve_compact_skill_rules).
+    tdd_mode: if True, inject strict TDD workflow constraints.
     """
     parts = [
         "You are a focused subagent working on a specific delegated task.",
@@ -603,6 +608,42 @@ def _build_child_system_prompt(
         "Be thorough but concise -- your response is returned to the "
         "parent agent as a summary."
     )
+    # ── Compact skill rules injection ──────────────────────────────
+    if skill_rules:
+        rules_lines = ["\n## Skill Rules (compact)"]
+        rules_lines.append(
+            "These are operational constraints from relevant skills. "
+            "Follow them strictly. For deeper context, use skill_view()."
+        )
+        for skill_entry in skill_rules:
+            sname = skill_entry.get("name", "unknown")
+            sdesc = skill_entry.get("description", "")
+            srules = skill_entry.get("rules", [])
+
+            if srules:
+                header = f"**{sname}**"
+                if sdesc:
+                    header += f": {sdesc}"
+                rules_lines.append(f"\n{header}")
+                for rule in srules:
+                    rules_lines.append(f"- {rule}")
+            elif sdesc:
+                rules_lines.append(f"\n- **{sname}**: {sdesc}")
+        parts.append("\n".join(rules_lines))
+
+    # ── Strict TDD mode injection ─────────────────────────────────
+    if tdd_mode:
+        parts.append(
+            "\n## TDD Mode (strict)\n"
+            "You MUST write tests BEFORE implementation code.\n"
+            "1. Write failing test for the feature\n"
+            "2. Run test — confirm RED\n"
+            "3. Write minimum implementation to pass\n"
+            "4. Run test — confirm GREEN\n"
+            "5. Refactor if needed\n\n"
+            "Never write implementation code without a corresponding test first."
+        )
+
     if role == "orchestrator":
         child_note = (
             "Your own children MUST be leaves (cannot delegate further) "
@@ -883,6 +924,9 @@ def _build_child_agent(
     # 'leaf' (default) cannot; 'orchestrator' retains the delegation
     # toolset subject to depth/kill-switch bounds applied below.
     role: str = "leaf",
+    # Compact skill rules + TDD mode for child prompt injection
+    skill_rules: Optional[List[Dict[str, Any]]] = None,
+    tdd_mode: bool = False,
 ):
     """
     Build a child AIAgent on the main thread (thread-safe construction).
@@ -970,6 +1014,8 @@ def _build_child_agent(
         role=effective_role,
         max_spawn_depth=max_spawn,
         child_depth=child_depth,
+        skill_rules=skill_rules,
+        tdd_mode=tdd_mode,
     )
     # Extract parent's API key so subagents inherit auth (e.g. Nous Portal).
     parent_api_key = getattr(parent_agent, "api_key", None)

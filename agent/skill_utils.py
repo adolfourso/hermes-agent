@@ -472,6 +472,89 @@ def extract_skill_description(frontmatter: Dict[str, Any]) -> str:
     return desc
 
 
+# ── Compact rules extraction (for subagent injection) ─────────────────────
+
+
+def extract_skill_rules(frontmatter: Dict[str, Any]) -> List[str]:
+    """Extract compact operational rules from parsed frontmatter.
+
+    Skills declare compact rules via a top-level ``rules`` list in their YAML
+    frontmatter::
+
+      rules:
+        - "Always use --bf16 flag, never --fp16"
+        - "Dataset must be in ShareGPT format"
+        - "Use gradient_checkpointing for >7B models"
+
+    These rules are injected into subagent prompts when ``delegate_task``
+    receives a ``skills`` parameter, giving the child agent the key
+    operational constraints without loading the full SKILL.md body.
+
+    Returns a list of rule strings. Returns an empty list when the field
+    is absent or malformed (backward-compatible default).
+    """
+    raw_rules = frontmatter.get("rules")
+    if not raw_rules:
+        return []
+    if isinstance(raw_rules, str):
+        raw_rules = [raw_rules]
+    if not isinstance(raw_rules, list):
+        return []
+    rules: List[str] = []
+    for item in raw_rules:
+        text = str(item).strip()
+        if text:
+            rules.append(text)
+    return rules
+
+
+def resolve_compact_skill_rules(skill_names: List[str]) -> List[Dict[str, Any]]:
+    """Resolve compact rules for a list of skill names.
+
+    For each skill name, reads its SKILL.md frontmatter and extracts the
+    ``rules`` list and ``description``. Returns a list of dicts::
+
+        [{"name": "unsloth", "description": "...", "rules": ["...", "..."]}]
+
+    Skills without a ``rules`` field get only the ``description`` injected
+    (fallback so the child at least knows the skill exists and can load it).
+
+    Missing or unloadable skills are silently skipped — this function must
+    never raise, since it runs during child-agent construction.
+    """
+    from tools.skills_tool import SKILLS_DIR
+
+    results: List[Dict[str, Any]] = []
+    seen: set = set()
+
+    for name in skill_names:
+        if name in seen:
+            continue
+        seen.add(name)
+
+        # Resolve the SKILL.md path (handles both flat and categorized skills)
+        skill_file = _find_skill_file(name, SKILLS_DIR)
+        if skill_file is None:
+            # Try external skill directories
+            try:
+                for ext_dir in get_external_skills_dirs():
+                    skill_file = _find_skill_file(name, ext_dir)
+                    if skill_file is not None:
+                        break
+            except Exception:
+                pass
+
+        if skill_file is None:
+            continue
+
+        frontmatter = parse_frontmatter(skill_file)
+        rules = extract_skill_rules(frontmatter)
+        desc = extract_skill_description(frontmatter)
+        results.append({"name": name, "description": desc, "rules": rules})
+
+    return results
+
+
 # ── File iteration ────────────────────────────────────────────────────────
 
 
